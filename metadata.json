@@ -1,0 +1,6 @@
+{
+  "name": "Smart Buy Store",
+  "description": "USA affiliate shopping storefront powered by Google Sheets and Google Apps Script.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
