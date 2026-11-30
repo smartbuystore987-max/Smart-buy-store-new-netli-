@@ -12,8 +12,10 @@
  */
 
 export const API_CONFIG = {
-  // Paste your deployed Google Apps Script Web App URL here:
-  APPS_SCRIPT_URL: (import.meta.env.VITE_APPS_SCRIPT_URL as string | undefined)?.trim() || '',
+  // Deployed Google Apps Script Web App URL (used automatically for all visitors):
+  APPS_SCRIPT_URL:
+    (import.meta.env.VITE_APPS_SCRIPT_URL as string | undefined)?.trim() ||
+    'https://script.google.com/macros/s/AKfycbyYunUJHw_ZlvVdKnskLWcWzX1FUAJ2hngMPbcooz5pRaL60X7jfXFpbOjwK7z1myNr/exec',
 
   // Request timeout in milliseconds
   REQUEST_TIMEOUT_MS: 30000,
@@ -57,8 +59,8 @@ export function saveBrowserApiUrl(url: string): void {
 
 export function resolveApiUrl(overrideUrl?: string): string {
   const candidate = (
-    overrideUrl ||
     API_CONFIG.APPS_SCRIPT_URL ||
+    overrideUrl ||
     getSavedBrowserApiUrl()
   ).trim();
   return candidate;

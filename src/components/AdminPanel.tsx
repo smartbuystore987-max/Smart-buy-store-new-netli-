@@ -15,7 +15,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { isValidAppsScriptUrl, resolveApiUrl } from '../config/apiConfig';
+import { API_CONFIG, isValidAppsScriptUrl, resolveApiUrl } from '../config/apiConfig';
 import {
   createCategory,
   createProduct,
@@ -642,6 +642,18 @@ export function AdminPanel({
                 </button>
               </div>
             </div>
+
+            {/* Global Deployment Notice (Admin-Only when URL is only stored in current browser) */}
+            {!API_CONFIG.APPS_SCRIPT_URL && activeApiUrl && (
+              <div className="border-b border-amber-200 bg-amber-50 px-6 py-2.5 text-xs text-amber-900">
+                <strong>Browser-only connection:</strong> To make all visitors see your products automatically without connecting, set{' '}
+                <code className="rounded bg-white px-1 py-0.5 font-mono text-[11px] border border-amber-200">
+                  VITE_APPS_SCRIPT_URL
+                </code>{' '}
+                in Netlify Environment variables (or paste your <code className="font-mono text-[11px]">/exec</code> URL into{' '}
+                <code className="font-mono text-[11px]">src/config/apiConfig.ts</code>).
+              </div>
+            )}
 
             {/* Notification Banner */}
             {bannerMessage && (
