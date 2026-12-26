@@ -55,8 +55,11 @@ var PRODUCT_HEADERS = [
   'affiliate_url',
   'featured',
   'status',
-  'created_at'
+  'created_at',
+  'images_json'
 ];
+
+var MAX_PRODUCT_IMAGES = 5;
 
 var CATEGORY_HEADERS = [
   'category_id',
@@ -439,6 +442,18 @@ function getOrCreateSheet_(ss, sheetName, expectedHeaders) {
     if (needsHeaderRepair && lastRow === 1) {
       sheet.getRange(1, 1, 1, expectedHeaders.length).setValues([expectedHeaders]);
       formatHeaderRow_(sheet, expectedHeaders.length);
+    } else if (lastCol < expectedHeaders.length) {
+      // Safely append newly introduced trailing columns (e.g. images_json) without disturbing existing rows
+      for (var c = lastCol; c < expectedHeaders.length; c++) {
+        var existingHeader = String(currentHeaders[c] || '').trim();
+        if (!existingHeader) {
+          var cell = sheet.getRange(1, c + 1);
+          cell.setValue(expectedHeaders[c]);
+          cell.setFontWeight('bold');
+          cell.setBackground('#F1F5F9');
+          cell.setFontColor('#0F172A');
+        }
+      }
     }
   }
 
@@ -547,7 +562,8 @@ function createProduct_(input) {
     validated.affiliate_url,
     validated.featured,
     validated.status,
-    nowIso
+    nowIso,
+    JSON.stringify(validated.images)
   ];
 
   sheet.appendRow(newRow);
@@ -585,7 +601,8 @@ function updateProduct_(productId, input) {
     validated.affiliate_url,
     validated.featured,
     validated.status,
-    createdAt
+    createdAt,
+    JSON.stringify(validated.images)
   ];
 
   sheet.getRange(rowIndex, 1, 1, PRODUCT_HEADERS.length).setValues([updatedRow]);
@@ -617,11 +634,18 @@ function mapRowToProduct_(row) {
     statusVal = 'unpublished';
   }
 
+  var primaryUrl = String(row[3] || '').trim();
+  var images = parseProductImages_(row[14], primaryUrl);
+  if (!primaryUrl && images.length > 0) {
+    primaryUrl = images[0];
+  }
+
   return {
     product_id: String(row[0] || ''),
     title: String(row[1] || ''),
     description: String(row[2] || ''),
-    image_url: String(row[3] || ''),
+    image_url: primaryUrl,
+    images: images,
     current_price: roundTwoDecimals_(Number(row[4]) || 0),
     original_price: roundTwoDecimals_(Number(row[5]) || 0),
     discount: Math.max(0, Math.min(99, Math.round(Number(row[6]) || 0))),
@@ -635,6 +659,64 @@ function mapRowToProduct_(row) {
   };
 }
 
+function parseProductImages_(imagesField, fallbackPrimaryUrl) {
+  var collected = [];
+
+  function pushUrl(candidate) {
+    if (candidate === null || candidate === undefined) return;
+    var str = String(candidate).trim();
+    if (!str) return;
+
+    if (str.charAt(0) === '[') {
+      try {
+        var parsed = JSON.parse(str);
+        if (Array.isArray(parsed)) {
+          for (var j = 0; j < parsed.length; j++) {
+            pushUrl(parsed[j]);
+          }
+          return;
+        }
+      } catch (e) {
+        // Fall through to plain parsing
+      }
+    }
+
+    if (str.indexOf('\n') !== -1 || str.indexOf('|') !== -1) {
+      var parts = str.split(/[\n|]+/);
+      for (var p = 0; p < parts.length; p++) {
+        pushUrl(parts[p]);
+      }
+      return;
+    }
+
+    if (isValidHttpUrl_(str) && collected.indexOf(str) === -1 && collected.length < MAX_PRODUCT_IMAGES) {
+      collected.push(str);
+    }
+  }
+
+  if (Array.isArray(imagesField)) {
+    for (var i = 0; i < imagesField.length; i++) {
+      pushUrl(imagesField[i]);
+    }
+  } else {
+    pushUrl(imagesField);
+  }
+
+  // Ensure primary URL is present if not already in the list
+  if (fallbackPrimaryUrl) {
+    var trimmedFallback = String(fallbackPrimaryUrl).trim();
+    if (isValidHttpUrl_(trimmedFallback) && collected.indexOf(trimmedFallback) === -1) {
+      if (collected.length === 0) {
+        collected.push(trimmedFallback);
+      } else if (collected.length < MAX_PRODUCT_IMAGES) {
+        collected.unshift(trimmedFallback);
+      }
+    }
+  }
+
+  return collected.slice(0, MAX_PRODUCT_IMAGES);
+}
+
 function validateProductInput_(input) {
   var title = String(input.title || '').trim();
   if (!title) {
@@ -645,10 +727,12 @@ function validateProductInput_(input) {
   }
 
   var description = String(input.description || '').trim();
-  var imageUrl = String(input.image_url || '').trim();
-  if (!imageUrl || !isValidHttpUrl_(imageUrl)) {
-    throw new Error('A valid product image URL (https://...) is required. Please upload an image first.');
+  var rawImages = input.images || input.image_urls || input.images_json || '';
+  var images = parseProductImages_(rawImages, input.image_url);
+  if (images.length === 0) {
+    throw new Error('At least 1 valid product image URL (https://...) is required. Please upload an image first.');
   }
+  var imageUrl = images[0];
 
   var currentPrice = Number(input.current_price);
   if (isNaN(currentPrice) || currentPrice < 0) {
@@ -713,6 +797,7 @@ function validateProductInput_(input) {
     title: title,
     description: description,
     image_url: imageUrl,
+    images: images,
     current_price: currentPrice,
     original_price: originalPrice,
     discount: discount,

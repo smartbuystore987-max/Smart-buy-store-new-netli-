@@ -5,6 +5,7 @@ export interface Product {
   title: string;
   description: string;
   image_url: string;
+  images?: string[];
   current_price: number;
   original_price: number;
   discount: number;
@@ -29,6 +30,7 @@ export interface ProductFormInput {
   title: string;
   description: string;
   image_url: string;
+  images: string[];
   current_price: number;
   original_price: number;
   discount: number;

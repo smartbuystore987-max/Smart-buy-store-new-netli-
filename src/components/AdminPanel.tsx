@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
   Edit3,
   ExternalLink,
@@ -29,6 +31,7 @@ import {
   verifyAdminAuth,
 } from '../services/sheetsApi';
 import type { Category, Product, ProductFormInput, ProductStatus } from '../types/store';
+import { getProductImages, MAX_PRODUCT_IMAGES } from '../utils/productImages';
 import { SmartImage } from './SmartImage';
 
 interface AdminPanelProps {
@@ -45,6 +48,7 @@ const EMPTY_PRODUCT_FORM: ProductFormInput = {
   title: '',
   description: '',
   image_url: '',
+  images: [],
   current_price: 0,
   original_price: 0,
   discount: 0,
@@ -96,6 +100,8 @@ export function AdminPanel({
   const [showProductForm, setShowProductForm] = useState(false);
   const [productForm, setProductForm] = useState<ProductFormInput>(EMPTY_PRODUCT_FORM);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadProgressText, setUploadProgressText] = useState('');
+  const [manualImageUrl, setManualImageUrl] = useState('');
   const [savingProduct, setSavingProduct] = useState(false);
   const [confirmDeleteProductId, setConfirmDeleteProductId] = useState<string | null>(null);
   const [busyProductId, setBusyProductId] = useState<string | null>(null);
@@ -204,6 +210,8 @@ export function AdminPanel({
 
   function openNewProductModal() {
     setEditingProductId(null);
+    setManualImageUrl('');
+    setUploadProgressText('');
     setProductForm({
       ...EMPTY_PRODUCT_FORM,
       category: categories[0]?.name || '',
@@ -213,11 +221,15 @@ export function AdminPanel({
   }
 
   function openEditProductModal(product: Product) {
+    const existingImages = getProductImages(product);
     setEditingProductId(product.product_id);
+    setManualImageUrl('');
+    setUploadProgressText('');
     setProductForm({
       title: product.title,
       description: product.description,
-      image_url: product.image_url,
+      image_url: existingImages[0] || product.image_url,
+      images: existingImages,
       current_price: product.current_price,
       original_price: product.original_price,
       discount: product.discount,
@@ -247,31 +259,128 @@ export function AdminPanel({
     }));
   }
 
+  function setProductImages(nextImages: string[]) {
+    const capped = nextImages.slice(0, MAX_PRODUCT_IMAGES);
+    setProductForm((prev) => ({
+      ...prev,
+      images: capped,
+      image_url: capped[0] || '',
+    }));
+  }
+
   async function handleImageFileChange(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+
+    const currentImages = productForm.images || [];
+    const remainingSlots = MAX_PRODUCT_IMAGES - currentImages.length;
+
+    if (remainingSlots <= 0) {
+      setBannerMessage({
+        type: 'error',
+        text: `Maximum ${MAX_PRODUCT_IMAGES} images allowed per product. Remove an image to upload another.`,
+      });
+      e.target.value = '';
+      return;
+    }
+
+    const selectedFiles = Array.from(fileList);
+    const filesToUpload = selectedFiles.slice(0, remainingSlots);
+    const skippedCount = selectedFiles.length - filesToUpload.length;
 
     setUploadingImage(true);
     setBannerMessage(null);
+    const uploadedUrls: string[] = [];
+
     try {
-      const uploadRes = await uploadProductImage(adminPassword, file, activeApiUrl);
-      setProductForm((prev) => ({
-        ...prev,
-        image_url: uploadRes.imageUrl,
-      }));
-      setBannerMessage({
-        type: 'success',
-        text: `Image "${uploadRes.fileName}" uploaded to Google Drive permanently.`,
-      });
+      for (let i = 0; i < filesToUpload.length; i++) {
+        const file = filesToUpload[i];
+        setUploadProgressText(
+          filesToUpload.length > 1
+            ? `Uploading ${i + 1} of ${filesToUpload.length}...`
+            : 'Uploading to Google Drive...'
+        );
+        const uploadRes = await uploadProductImage(adminPassword, file, activeApiUrl);
+        if (uploadRes.imageUrl) {
+          uploadedUrls.push(uploadRes.imageUrl);
+        }
+      }
+
+      if (uploadedUrls.length > 0) {
+        const merged = [...currentImages];
+        for (const url of uploadedUrls) {
+          if (!merged.includes(url) && merged.length < MAX_PRODUCT_IMAGES) {
+            merged.push(url);
+          }
+        }
+        setProductImages(merged);
+        setBannerMessage({
+          type: 'success',
+          text:
+            skippedCount > 0
+              ? `Uploaded ${uploadedUrls.length} image(s) to Google Drive. ${skippedCount} extra file(s) skipped (max ${MAX_PRODUCT_IMAGES} photos per product).`
+              : `Uploaded ${uploadedUrls.length} image(s) permanently to Google Drive (${merged.length}/${MAX_PRODUCT_IMAGES}).`,
+        });
+      }
     } catch (err) {
+      if (uploadedUrls.length > 0) {
+        const merged = [...currentImages, ...uploadedUrls].slice(0, MAX_PRODUCT_IMAGES);
+        setProductImages(merged);
+      }
       setBannerMessage({
         type: 'error',
         text: err instanceof Error ? err.message : 'Image upload failed.',
       });
     } finally {
       setUploadingImage(false);
+      setUploadProgressText('');
       e.target.value = '';
     }
+  }
+
+  function handleAddManualImageUrl() {
+    const trimmed = manualImageUrl.trim();
+    if (!trimmed) return;
+    if (!sanitizeHttpUrl(trimmed)) {
+      setBannerMessage({
+        type: 'error',
+        text: 'Please enter a valid image URL starting with https:// or http://.',
+      });
+      return;
+    }
+    const currentImages = productForm.images || [];
+    if (currentImages.length >= MAX_PRODUCT_IMAGES) {
+      setBannerMessage({
+        type: 'error',
+        text: `Maximum ${MAX_PRODUCT_IMAGES} images allowed per product.`,
+      });
+      return;
+    }
+    if (currentImages.includes(trimmed)) {
+      setManualImageUrl('');
+      return;
+    }
+    setProductImages([...currentImages, trimmed]);
+    setManualImageUrl('');
+    setBannerMessage(null);
+  }
+
+  function handleRemoveImage(index: number) {
+    const next = (productForm.images || []).filter((_, i) => i !== index);
+    setProductImages(next);
+  }
+
+  function handleMoveImage(fromIndex: number, toIndex: number) {
+    const list = [...(productForm.images || [])];
+    if (toIndex < 0 || toIndex >= list.length) return;
+    const [moved] = list.splice(fromIndex, 1);
+    list.splice(toIndex, 0, moved);
+    setProductImages(list);
+  }
+
+  function handleSetMainImage(index: number) {
+    if (index === 0) return;
+    handleMoveImage(index, 0);
   }
 
   async function handleSaveProduct(e: FormEvent) {
@@ -280,13 +389,22 @@ export function AdminPanel({
       setBannerMessage({ type: 'error', text: 'Product title is required.' });
       return;
     }
-    if (!sanitizeHttpUrl(productForm.image_url)) {
+    const validImages = (productForm.images || []).filter((url) => Boolean(sanitizeHttpUrl(url)));
+    const fallbackUrl = sanitizeHttpUrl(productForm.image_url);
+    const finalImages = validImages.length > 0 ? validImages : fallbackUrl ? [fallbackUrl] : [];
+
+    if (finalImages.length === 0) {
       setBannerMessage({
         type: 'error',
-        text: 'Please upload a product image from your computer or provide a valid https:// image URL.',
+        text: 'Please upload at least 1 product image (up to 5) or enter a valid https:// image URL.',
       });
       return;
     }
+    const payloadToSave: ProductFormInput = {
+      ...productForm,
+      image_url: finalImages[0],
+      images: finalImages.slice(0, MAX_PRODUCT_IMAGES),
+    };
     if (!productForm.category.trim()) {
       setBannerMessage({
         type: 'error',
@@ -306,13 +424,13 @@ export function AdminPanel({
     setBannerMessage(null);
     try {
       if (editingProductId) {
-        const updated = await updateProduct(adminPassword, editingProductId, productForm, activeApiUrl);
+        const updated = await updateProduct(adminPassword, editingProductId, payloadToSave, activeApiUrl);
         setProducts((prev) =>
           prev.map((item) => (item.product_id === updated.product_id ? updated : item))
         );
         setBannerMessage({ type: 'success', text: `Updated "${updated.title}" in Google Sheets.` });
       } else {
-        const created = await createProduct(adminPassword, productForm, activeApiUrl);
+        const created = await createProduct(adminPassword, payloadToSave, activeApiUrl);
         setProducts((prev) => [created, ...prev]);
         setBannerMessage({ type: 'success', text: `Saved "${created.title}" to Google Sheets.` });
       }
@@ -332,10 +450,12 @@ export function AdminPanel({
   async function handleQuickToggle(product: Product, field: 'featured' | 'status') {
     setBusyProductId(product.product_id);
     setBannerMessage(null);
+    const existingImages = getProductImages(product);
     const updatedInput: ProductFormInput = {
       title: product.title,
       description: product.description,
-      image_url: product.image_url,
+      image_url: existingImages[0] || product.image_url,
+      images: existingImages,
       current_price: product.current_price,
       original_price: product.original_price,
       discount: product.discount,
@@ -624,12 +744,6 @@ export function AdminPanel({
                 <span>
                   Drafts: <strong className="text-slate-900">{stats.unpublished}</strong>
                 </span>
-                <span aria-hidden="true" className="text-slate-300">
-                  ·
-                </span>
-                <span>
-                  Featured: <strong className="text-slate-900">{stats.featured}</strong>
-                </span>
                 <button
                   type="button"
                   onClick={() => loadAdminData(adminPassword)}
@@ -742,7 +856,6 @@ export function AdminPanel({
                             <th className="px-4 py-3">Category</th>
                             <th className="px-4 py-3">Pricing</th>
                             <th className="px-4 py-3">Rating / Sold</th>
-                            <th className="px-4 py-3">Featured</th>
                             <th className="px-4 py-3">Status</th>
                             <th className="px-4 py-3 text-right">Actions</th>
                           </tr>
@@ -757,13 +870,18 @@ export function AdminPanel({
                               <tr key={product.product_id} className="hover:bg-slate-50/60">
                                 <td className="px-4 py-3">
                                   <div className="flex items-center gap-3">
-                                    <div className="h-12 w-14 shrink-0 overflow-hidden rounded-md border border-slate-200 bg-slate-50">
+                                    <div className="relative h-12 w-14 shrink-0 overflow-hidden rounded-md border border-slate-200 bg-slate-50">
                                       <SmartImage
                                         src={product.image_url}
                                         alt={product.title}
                                         fallbackTitle={product.title}
                                         className="h-full w-full object-cover"
                                       />
+                                      {getProductImages(product).length > 1 && (
+                                        <span className="absolute bottom-0.5 right-0.5 rounded bg-slate-900/80 px-1 py-px text-[10px] font-semibold text-white tabular-nums">
+                                          {getProductImages(product).length}
+                                        </span>
+                                      )}
                                     </div>
                                     <div className="min-w-0 max-w-[230px]">
                                       <p className="truncate font-semibold text-slate-900">{product.title}</p>
@@ -811,21 +929,6 @@ export function AdminPanel({
                                     {Number(product.rating).toFixed(1)}
                                   </div>
                                   <div>{product.sold_count.toLocaleString('en-US')} sold</div>
-                                </td>
-
-                                <td className="px-4 py-3">
-                                  <button
-                                    type="button"
-                                    disabled={isBusy}
-                                    onClick={() => handleQuickToggle(product, 'featured')}
-                                    className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors ${
-                                      product.featured
-                                        ? 'border-blue-200 bg-blue-50 text-blue-700'
-                                        : 'border-slate-200 bg-white text-slate-500 hover:text-slate-800'
-                                    }`}
-                                  >
-                                    {product.featured ? 'Featured' : 'Standard'}
-                                  </button>
                                 </td>
 
                                 <td className="px-4 py-3">
@@ -1100,50 +1203,146 @@ export function AdminPanel({
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto p-6">
-              {/* Image Upload from Computer */}
+              {/* Multi-Image Upload from Computer (1 to 5 images) */}
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <span className="block text-xs font-semibold text-slate-700">
-                  Product Image (Stored Permanently in Google Drive)
-                </span>
-                <div className="mt-2.5 flex flex-col gap-4 sm:flex-row sm:items-center">
-                  <div className="h-24 w-28 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white">
-                    <SmartImage
-                      src={productForm.image_url}
-                      alt={productForm.title || 'Preview'}
-                      fallbackTitle="No image yet"
-                      className="h-full w-full object-cover"
-                    />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="block text-xs font-semibold text-slate-700">
+                    Product Photos ({(productForm.images || []).length} / {MAX_PRODUCT_IMAGES})
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    Upload 1 to 5 photos · First photo is the main thumbnail
+                  </span>
+                </div>
+
+                {/* Uploaded Photos Grid */}
+                {(productForm.images || []).length > 0 && (
+                  <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                    {(productForm.images || []).map((imgUrl, idx) => (
+                      <div
+                        key={`${imgUrl}-${idx}`}
+                        className={`group relative overflow-hidden rounded-lg border bg-white ${
+                          idx === 0 ? 'border-blue-600 ring-1 ring-blue-600/20' : 'border-slate-200'
+                        }`}
+                      >
+                        <div className="relative aspect-square w-full bg-slate-100">
+                          <SmartImage
+                            src={imgUrl}
+                            alt={`Product photo ${idx + 1}`}
+                            fallbackTitle={`#${idx + 1}`}
+                            className="h-full w-full object-cover"
+                          />
+                          {idx === 0 && (
+                            <span className="absolute left-1 top-1 rounded bg-blue-700 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              Main
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveImage(idx)}
+                            className="absolute right-1 top-1 inline-flex h-6 w-6 items-center justify-center rounded-md bg-slate-900/75 text-white hover:bg-red-600"
+                            title="Remove photo"
+                            aria-label={`Remove photo ${idx + 1}`}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1 border-t border-slate-100 bg-white px-1 py-1">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveImage(idx, idx - 1)}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-500 hover:bg-slate-100 disabled:opacity-30"
+                            title="Move left"
+                            aria-label="Move photo left"
+                          >
+                            <ArrowLeft className="h-3 w-3" />
+                          </button>
+                          {idx > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => handleSetMainImage(idx)}
+                              className="truncate text-[10px] font-semibold text-blue-700 hover:underline"
+                            >
+                              Make main
+                            </button>
+                          ) : (
+                            <span className="text-[10px] font-medium text-slate-400">Cover</span>
+                          )}
+                          <button
+                            type="button"
+                            disabled={idx === (productForm.images || []).length - 1}
+                            onClick={() => handleMoveImage(idx, idx + 1)}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-500 hover:bg-slate-100 disabled:opacity-30"
+                            title="Move right"
+                            aria-label="Move photo right"
+                          >
+                            <ArrowRight className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
+                )}
 
-                  <div className="flex-1 space-y-2">
-                    <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50">
-                      {uploadingImage ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-blue-700" />
-                      ) : (
-                        <ImagePlus className="h-4 w-4 text-blue-700" />
-                      )}
-                      <span>
-                        {uploadingImage ? 'Uploading to Google Drive...' : 'Upload Image from Computer'}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/gif"
-                        onChange={handleImageFileChange}
-                        disabled={uploadingImage}
-                        className="sr-only"
-                      />
-                    </label>
-
+                {/* Upload Controls */}
+                <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                  <label
+                    className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      uploadingImage || (productForm.images || []).length >= MAX_PRODUCT_IMAGES
+                        ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
+                        : 'cursor-pointer border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                    }`}
+                  >
+                    {uploadingImage ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-blue-700" />
+                    ) : (
+                      <ImagePlus className="h-4 w-4 text-blue-700" />
+                    )}
+                    <span>
+                      {uploadingImage
+                        ? uploadProgressText || 'Uploading...'
+                        : (productForm.images || []).length >= MAX_PRODUCT_IMAGES
+                          ? 'Maximum 5 Photos Added'
+                          : 'Upload Photos (1-5)'}
+                    </span>
                     <input
-                      type="url"
-                      value={productForm.image_url}
-                      onChange={(e) =>
-                        setProductForm((prev) => ({ ...prev, image_url: e.target.value }))
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      multiple
+                      onChange={handleImageFileChange}
+                      disabled={
+                        uploadingImage || (productForm.images || []).length >= MAX_PRODUCT_IMAGES
                       }
-                      placeholder="Permanent Google Drive image URL appears here automatically"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-[11px] text-slate-700 focus:border-blue-700 focus:outline-none"
+                      className="sr-only"
                     />
-                  </div>
+                  </label>
+
+                  {/* Optional Direct URL Input */}
+                  {(productForm.images || []).length < MAX_PRODUCT_IMAGES && (
+                    <div className="flex flex-1 gap-1.5">
+                      <input
+                        type="url"
+                        value={manualImageUrl}
+                        onChange={(e) => setManualImageUrl(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddManualImageUrl();
+                          }
+                        }}
+                        placeholder="Or paste an https:// image URL and click Add"
+                        className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-[11px] text-slate-700 focus:border-blue-700 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddManualImageUrl}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap"
+                      >
+                        Add URL
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1334,36 +1533,22 @@ export function AdminPanel({
                 />
               </div>
 
-              {/* Featured & Publish Status */}
-              <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
-                <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-800">
-                  <input
-                    type="checkbox"
-                    checked={productForm.featured}
-                    onChange={(e) =>
-                      setProductForm((prev) => ({ ...prev, featured: e.target.checked }))
-                    }
-                    className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
-                  />
-                  <span>Mark as Featured Deal</span>
-                </label>
-
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-medium text-slate-800">Visibility</span>
-                  <select
-                    value={productForm.status}
-                    onChange={(e) =>
-                      setProductForm((prev) => ({
-                        ...prev,
-                        status: e.target.value as ProductStatus,
-                      }))
-                    }
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-700 focus:outline-none"
-                  >
-                    <option value="published">Published (Live on Store)</option>
-                    <option value="unpublished">Unpublished (Hidden Draft)</option>
-                  </select>
-                </div>
+              {/* Publish Status */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <span className="text-sm font-medium text-slate-800">Visibility</span>
+                <select
+                  value={productForm.status}
+                  onChange={(e) =>
+                    setProductForm((prev) => ({
+                      ...prev,
+                      status: e.target.value as ProductStatus,
+                    }))
+                  }
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-700 focus:outline-none"
+                >
+                  <option value="published">Published (Live on Store)</option>
+                  <option value="unpublished">Unpublished (Hidden Draft)</option>
+                </select>
               </div>
             </div>
 

@@ -17,7 +17,7 @@ Follow these plain-language steps to connect your permanent **Google Sheets** da
 ## Step 2: Create the `Products` and `Categories` Sheets
 1. At the bottom of the spreadsheet, double-click **Sheet1** and rename it to **`Products`** (exact capitalization).
 2. Click the **`+`** button at the bottom-left to add a second tab and name it **`Categories`** (exact capitalization).
-3. You do not even need to type the column headers manually — `Code.gs` automatically creates and formats all 14 `Products` columns (`product_id`, `title`, `description`, `image_url`, `current_price`, `original_price`, `discount`, `category`, `rating`, `sold_count`, `affiliate_url`, `featured`, `status`, `created_at`) and 5 `Categories` columns (`category_id`, `name`, `slug`, `description`, `created_at`).
+3. You do not even need to type the column headers manually — `Code.gs` automatically creates and formats all 15 `Products` columns (`product_id`, `title`, `description`, `image_url`, `current_price`, `original_price`, `discount`, `category`, `rating`, `sold_count`, `affiliate_url`, `featured`, `status`, `created_at`, `images_json`) and 5 `Categories` columns (`category_id`, `name`, `slug`, `description`, `created_at`). If your sheet already has 14 columns, the updated `Code.gs` automatically appends `images_json` as column 15.
 
 ---
 
@@ -113,9 +113,17 @@ Choose **one** of these two ways so every visitor immediately sees your saved pr
 
 ---
 
-## Step 12: Testing Product Upload, Editing, Deletion & Image Upload
+## Updating an Existing Apps Script Deployment (Required for 1–5 Product Images)
+If you already deployed an earlier version of `Code.gs`, update it without changing your `/exec` URL:
+1. Open your Google Sheet → **Extensions → Apps Script**, replace all code in `Code.gs` with the latest `/Code.gs` from this project, and press `Ctrl+S` / `Cmd+S`.
+2. Click **Deploy → Manage deployments → Edit (pencil icon)**.
+3. Under **Version**, select **New version**, then click **Deploy**. (Your `/exec` URL stays the same.)
+
+---
+
+## Step 12: Testing Product Upload, Editing, Deletion & Multi-Image Upload
 1. **Open Admin Panel**: Scroll to the very bottom-right of the landing page footer and click **Admin**. Sign in with your `ADMIN_PASSWORD`.
 2. **Create a Category**: Open the **Categories** tab, add a category (e.g., `Electronics`), click **Save Category**, and verify a new row appears in your Google Sheet's `Categories` tab.
-3. **Add a Product & Upload Image**: Switch to the **Products** tab, click **Add Product**, click **Upload Image from Computer**, select a product photo (JPEG/PNG/WebP), and confirm the preview loads with a permanent `https://lh3.googleusercontent.com/d/...` URL. Fill in title, description, current price, original price, discount, category, rating, sold count, affiliate URL, check **Mark as Featured Deal**, set visibility to **Published**, and click **Publish / Save Product**.
-4. **Verify Public Landing Page & Persistence**: Close the Admin Panel and refresh the browser (`F5` / `Cmd+R`). Your product appears immediately for every visitor in both **Featured Deals** and **Latest Products** with its permanent Drive image, and clicking **Click & Buy** opens your affiliate URL directly.
-5. **Verify Editing & Deletion**: Re-open Admin, edit the product price or toggle **Unpublished**, refresh the landing page to confirm the update, and test **Delete** to confirm the row is removed from Google Sheets and disappears from the public store.
+3. **Add a Product & Upload 1–5 Images**: Switch to the **Products** tab, click **Add Product**, select 1 to 5 product photos (JPEG/PNG/WebP), reorder them or pick the **Main** cover image, and confirm the permanent Drive previews load. Fill in title, description, current price, original price, discount, category, rating, sold count, affiliate URL, set visibility to **Published**, and click **Publish / Save Product**.
+4. **Verify Public Landing Page & Product Page**: Close the Admin Panel and refresh the browser (`F5` / `Cmd+R`). Your product appears immediately with its primary image and **Buy Now** button. Clicking **Buy Now** (or the image/title) opens the dedicated **Product Page** showing all uploaded photos (1–5), full description, the **Click & Buy** affiliate button, and **You May Also Like** (strictly same-category products only).
+5. **Verify Editing & Deletion**: Re-open Admin, edit the product price/images or toggle **Unpublished**, refresh the landing page to confirm the update, and test **Delete** to confirm the row is removed from Google Sheets and disappears from the public store.

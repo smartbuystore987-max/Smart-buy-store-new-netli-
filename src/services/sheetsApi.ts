@@ -1,4 +1,5 @@
 import { isValidAppsScriptUrl, resolveApiUrl, API_CONFIG } from '../config/apiConfig';
+import { normalizeProduct, parseImageUrlList } from '../utils/productImages';
 import type {
   CatalogData,
   Category,
@@ -126,8 +127,10 @@ export async function fetchCatalog(overrideUrl?: string): Promise<CatalogData> {
   const data = await parseJsonResponse<CatalogApiResponse>(res);
 
   return {
-    products: Array.isArray(data.products) ? data.products : [],
-    featuredProducts: Array.isArray(data.featuredProducts) ? data.featuredProducts : [],
+    products: Array.isArray(data.products) ? data.products.map(normalizeProduct) : [],
+    featuredProducts: Array.isArray(data.featuredProducts)
+      ? data.featuredProducts.map(normalizeProduct)
+      : [],
     categories: Array.isArray(data.categories) ? data.categories : [],
   };
 }
@@ -146,7 +149,7 @@ export async function searchPublishedProducts(
   });
   const res = await fetchWithTimeout(`${endpoint}?${params.toString()}`, { method: 'GET' });
   const data = await parseJsonResponse<CatalogApiResponse>(res);
-  return Array.isArray(data.products) ? data.products : [];
+  return Array.isArray(data.products) ? data.products.map(normalizeProduct) : [];
 }
 
 /* ============================================================================
@@ -176,8 +179,22 @@ export async function fetchAdminDashboard(
     overrideUrl
   );
   return {
-    products: Array.isArray(data.products) ? data.products : [],
+    products: Array.isArray(data.products) ? data.products.map(normalizeProduct) : [],
     categories: Array.isArray(data.categories) ? data.categories : [],
+  };
+}
+
+function serializeProductPayload(product: ProductFormInput): ProductFormInput & {
+  image_urls: string[];
+  images_json: string;
+} {
+  const images = parseImageUrlList(product.images?.length ? product.images : product.image_url);
+  return {
+    ...product,
+    image_url: images[0] || product.image_url.trim(),
+    images,
+    image_urls: images,
+    images_json: JSON.stringify(images),
   };
 }
 
@@ -190,14 +207,14 @@ export async function createProduct(
     {
       action: 'createProduct',
       password,
-      product,
+      product: serializeProductPayload(product),
     },
     overrideUrl
   );
   if (!data.product) {
     throw new Error('Backend did not return the created product.');
   }
-  return data.product;
+  return normalizeProduct(data.product);
 }
 
 export async function updateProduct(
@@ -211,14 +228,14 @@ export async function updateProduct(
       action: 'updateProduct',
       password,
       product_id: productId,
-      product,
+      product: serializeProductPayload(product),
     },
     overrideUrl
   );
   if (!data.product) {
     throw new Error('Backend did not return the updated product.');
   }
-  return data.product;
+  return normalizeProduct(data.product);
 }
 
 export async function deleteProduct(
