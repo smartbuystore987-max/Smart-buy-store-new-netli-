@@ -60,10 +60,11 @@ const EMPTY_PRODUCT_FORM: ProductFormInput = {
   status: 'published',
 };
 
-const usdFormatter = new Intl.NumberFormat('en-US', {
+const gbpFormatter = new Intl.NumberFormat('en-GB', {
   style: 'currency',
-  currency: 'USD',
+  currency: 'GBP',
   minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
 });
 
 export function AdminPanel({
@@ -909,12 +910,12 @@ export function AdminPanel({
 
                                 <td className="px-4 py-3 tabular-nums">
                                   <div className="font-semibold text-slate-900">
-                                    {usdFormatter.format(product.current_price)}
+                                    {gbpFormatter.format(product.current_price)}
                                   </div>
                                   {product.original_price > product.current_price && (
                                     <div className="text-xs text-slate-400">
                                       <span className="line-through">
-                                        {usdFormatter.format(product.original_price)}
+                                        {gbpFormatter.format(product.original_price)}
                                       </span>{' '}
                                       <span className="font-semibold text-red-600">
                                         -{product.discount}%
@@ -928,7 +929,7 @@ export function AdminPanel({
                                     <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
                                     {Number(product.rating).toFixed(1)}
                                   </div>
-                                  <div>{product.sold_count.toLocaleString('en-US')} sold</div>
+                                  <div>{product.sold_count.toLocaleString('en-GB')} sold</div>
                                 </td>
 
                                 <td className="px-4 py-3">
@@ -1382,7 +1383,7 @@ export function AdminPanel({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label htmlFor="prod-price" className="block text-xs font-semibold text-slate-700">
-                    Current Price ($) *
+                    Current Price (£) *
                   </label>
                   <input
                     id="prod-price"
@@ -1400,7 +1401,7 @@ export function AdminPanel({
 
                 <div>
                   <label htmlFor="prod-orig" className="block text-xs font-semibold text-slate-700">
-                    Original Price ($)
+                    Original Price (£)
                   </label>
                   <input
                     id="prod-orig"

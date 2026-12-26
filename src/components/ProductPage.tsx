@@ -21,14 +21,14 @@ interface ProductPageProps {
   onOpenProduct: (product: Product) => void;
 }
 
-const usdFormatter = new Intl.NumberFormat('en-US', {
+const gbpFormatter = new Intl.NumberFormat('en-GB', {
   style: 'currency',
-  currency: 'USD',
+  currency: 'GBP',
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
 
-const countFormatter = new Intl.NumberFormat('en-US');
+const countFormatter = new Intl.NumberFormat('en-GB');
 
 export function ProductPage({
   product,
@@ -237,11 +237,11 @@ export function ProductPage({
               <div className="mt-6 border-y border-slate-200 py-5 tabular-nums">
                 <div className="flex flex-wrap items-baseline gap-3">
                   <span className="font-display text-3xl font-bold text-slate-900 sm:text-4xl">
-                    {usdFormatter.format(product.current_price)}
+                    {gbpFormatter.format(product.current_price)}
                   </span>
                   {showOriginalPrice && (
                     <span className="text-lg text-slate-400 line-through">
-                      {usdFormatter.format(product.original_price)}
+                      {gbpFormatter.format(product.original_price)}
                     </span>
                   )}
                   {displayDiscount > 0 && (
@@ -252,7 +252,7 @@ export function ProductPage({
                 </div>
                 {savings > 0 && (
                   <p className="mt-1.5 text-sm font-medium text-emerald-700">
-                    You save {usdFormatter.format(savings)} off list price
+                    You save {gbpFormatter.format(savings)} off list price
                   </p>
                 )}
               </div>

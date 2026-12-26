@@ -8,14 +8,14 @@ interface ProductCardProps {
   onOpenProduct: (product: Product) => void;
 }
 
-const usdFormatter = new Intl.NumberFormat('en-US', {
+const gbpFormatter = new Intl.NumberFormat('en-GB', {
   style: 'currency',
-  currency: 'USD',
+  currency: 'GBP',
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
 
-const countFormatter = new Intl.NumberFormat('en-US');
+const countFormatter = new Intl.NumberFormat('en-GB');
 
 export function ProductCard({ product, onOpenProduct }: ProductCardProps) {
   const images = getProductImages(product);
@@ -76,11 +76,11 @@ export function ProductCard({ product, onOpenProduct }: ProductCardProps) {
         <div className="mt-auto pt-3">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums">
             <span className="font-display text-lg font-bold text-slate-900 sm:text-xl">
-              {usdFormatter.format(product.current_price)}
+              {gbpFormatter.format(product.current_price)}
             </span>
             {showOriginalPrice && (
               <span className="text-xs text-slate-400 line-through sm:text-sm">
-                {usdFormatter.format(product.original_price)}
+                {gbpFormatter.format(product.original_price)}
               </span>
             )}
             {displayDiscount > 0 && (
